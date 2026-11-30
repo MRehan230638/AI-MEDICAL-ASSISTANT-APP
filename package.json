@@ -1,0 +1,10 @@
+{
+  "name": "cliniq-medical-assistant",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Offline-capable AI medical assistant prototype",
+  "scripts": {
+    "start": "python3 model_server.py",
+    "test": "node --test tests/engine.test.js"
+  }
+}

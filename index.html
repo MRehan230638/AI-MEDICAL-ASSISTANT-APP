@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0f766e" />
+    <meta name="description" content="Offline-capable AI-assisted medical triage for clinicians." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f766e'/%3E%3Cpath d='M28 14h8v14h14v8H36v14h-8V36H14v-8h14z' fill='white'/%3E%3C/svg%3E" />
+    <title>Cliniq — Medical Assistant</title>
+    <link rel="manifest" href="manifest.json" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">+</div>
+          <span>Cliniq</span>
+        </div>
+
+        <nav class="nav" aria-label="Primary navigation">
+          <button class="nav-item active" data-view="assessment">
+            <span class="nav-icon">⌁</span><span>Assessment</span>
+          </button>
+          <button class="nav-item" data-view="records">
+            <span class="nav-icon">▤</span><span>Patient records</span>
+          </button>
+          <button class="nav-item" data-view="history">
+            <span class="nav-icon">↶</span><span>History</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-footer">
+          <button class="nav-item" id="privacyButton">
+            <span class="nav-icon">◇</span><span>Privacy &amp; security</span>
+          </button>
+          <div class="doctor-card">
+            <div class="avatar">DR</div>
+            <div>
+              <strong>Dr. Rivera</strong>
+              <span>General practice</span>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <main class="main">
+        <header class="topbar">
+          <button class="icon-button menu-button" id="menuButton" aria-label="Open menu">☰</button>
+          <div>
+            <p class="eyebrow">Clinical workspace</p>
+            <h1 id="pageTitle">New assessment</h1>
+          </div>
+          <div class="topbar-actions">
+            <span class="model-status" id="modelStatus">Checking local model…</span>
+            <span class="offline-status" id="networkStatus"><span></span>Online</span>
+            <button class="icon-button" id="themeButton" aria-label="Toggle theme">◐</button>
+          </div>
+        </header>
+
+        <section class="view active" id="assessmentView">
+          <div class="assessment-layout">
+            <form class="card assessment-form" id="assessmentForm">
+              <div class="card-header">
+                <div>
+                  <p class="step-label">Step 1 of 3</p>
+                  <h2>Patient information</h2>
+                </div>
+                <div class="form-header-actions">
+                  <button type="button" class="text-button sample-button" id="loadSamplePatientButton">Load fictional sample</button>
+                  <span class="required-note">* Required fields</span>
+                </div>
+              </div>
+
+              <div class="form-grid">
+                <label>
+                  Patient name *
+                  <input id="patientName" name="patientName" placeholder="e.g. Sam Wilson" required />
+                </label>
+                <label>
+                  Age
+                  <input id="patientAge" name="patientAge" type="number" min="0" max="120" placeholder="Age" />
+                </label>
+                <label>
+                  Sex
+                  <select id="patientSex" name="patientSex">
+                    <option value="">Not specified</option>
+                    <option>Female</option>
+                    <option>Male</option>
+                    <option>Intersex</option>
+                  </select>
+                </label>
+              </div>
+
+              <fieldset class="symptoms-section">
+                <legend>Symptoms *</legend>
+                <div class="symptom-search">
+                  <span aria-hidden="true">⌕</span>
+                  <input id="symptomSearch" placeholder="Search symptoms…" autocomplete="off" />
+                </div>
+                <div class="symptom-list" id="symptomList"></div>
+                <div class="custom-symptom">
+                  <input id="customSymptom" placeholder="Add another symptom" />
+                  <button type="button" class="secondary-button" id="addSymptomButton">Add</button>
+                </div>
+              </fieldset>
+
+              <label class="notes-label">
+                Additional observations
+                <textarea id="observations" rows="4" placeholder="Duration, severity, medications, recent travel or relevant context…"></textarea>
+              </label>
+
+              <div class="form-actions">
+                <button type="button" class="text-button" id="clearButton">Clear</button>
+                <button type="submit" class="primary-button" id="analyzeButton">
+                  Analyze symptoms <span>→</span>
+                </button>
+              </div>
+            </form>
+
+            <aside class="results-column">
+              <div class="card empty-results" id="emptyResults">
+                <div class="empty-icon">✦</div>
+                <h2>Ready to assess</h2>
+                <p>Add symptoms to receive an indicative assessment and evidence-based next steps.</p>
+                <div class="safety-note">
+                  <strong>Clinical safeguard</strong>
+                  <span>Use as decision support only. Confirm findings with a qualified clinician.</span>
+                </div>
+              </div>
+
+              <div class="card result-card" id="resultCard" hidden>
+                <div class="result-heading">
+                  <div>
+                    <p class="step-label">Assessment</p>
+                    <h2 id="resultTitle">Possible diagnosis</h2>
+                  </div>
+                  <span class="confidence-badge" id="confidenceBadge">Low</span>
+                </div>
+                <div id="urgentBanner" class="urgent-banner" hidden></div>
+                <div class="result-section">
+                  <h3>Dataset label ranking</h3>
+                  <div id="diagnosisList"></div>
+                </div>
+                <div class="result-section">
+                  <h3>Recommended next steps</h3>
+                  <ul id="recommendationList"></ul>
+                </div>
+                <div class="result-section">
+                  <h3>Why this result?</h3>
+                  <p id="explanationText"></p>
+                </div>
+                <button type="button" class="secondary-button full-button" id="saveAssessmentButton">Save assessment</button>
+              </div>
+            </aside>
+          </div>
+        </section>
+
+        <section class="view" id="recordsView">
+          <div class="records-layout">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <p class="step-label">Record summary</p>
+                  <h2>Patient record</h2>
+                </div>
+                <button type="button" class="text-button sample-button" id="loadSampleRecordButton">Load fictional sample</button>
+              </div>
+              <label class="upload-zone" id="uploadZone">
+                <input type="file" id="recordFile" accept=".txt,.json,.csv" />
+                <span class="upload-icon">↑</span>
+                <strong>Upload a record</strong>
+                <span>TXT, CSV or JSON</span>
+              </label>
+              <label class="notes-label">
+                Or paste record text
+                <textarea id="recordText" rows="10" placeholder="Paste clinical notes, lab findings or medication history…"></textarea>
+              </label>
+              <button class="primary-button" id="summarizeButton">Summarize record <span>→</span></button>
+            </div>
+            <div class="card summary-card">
+              <div class="card-header">
+                <div>
+                  <p class="step-label">Generated overview</p>
+                  <h2>Record summary</h2>
+                </div>
+              </div>
+              <div id="summaryOutput" class="summary-placeholder">
+                <div class="empty-icon">≡</div>
+                <p>A concise summary will appear here.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="view" id="historyView">
+          <div class="card history-card">
+            <div class="card-header">
+              <div>
+                <p class="step-label">Local session</p>
+                <h2>Assessment history</h2>
+              </div>
+              <button class="text-button danger" id="clearHistoryButton">Clear history</button>
+            </div>
+            <div id="historyList" class="history-list"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <dialog id="privacyDialog">
+      <form method="dialog">
+        <div class="dialog-header">
+          <h2>Privacy &amp; security</h2>
+          <button class="icon-button" value="cancel" aria-label="Close">×</button>
+        </div>
+        <p>The model is loaded from the local server, then runs in this browser. Patient input is not sent to an external AI service or back to the model server.</p>
+        <ul class="privacy-list">
+          <li>Assessment history is stored locally in this browser.</li>
+          <li>Records remain on the current device and are cleared when history is cleared.</li>
+          <li>The model is a research prototype and is not clinically validated. Use an approved, encrypted device in a clinical environment.</li>
+        </ul>
+        <button class="primary-button" value="ok">Understood</button>
+      </form>
+    </dialog>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="samples.js"></script>
+    <script src="engine.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

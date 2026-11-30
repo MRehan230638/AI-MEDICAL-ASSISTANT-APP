@@ -1,0 +1,10 @@
+{
+  "name": "Cliniq Medical Assistant",
+  "short_name": "Cliniq",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f4f7f6",
+  "theme_color": "#0f766e",
+  "description": "Offline-capable clinical decision support.",
+  "icons": []
+}
