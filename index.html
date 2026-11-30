@@ -11,7 +11,46 @@
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
-    <div class="app-shell">
+    <section class="auth-gate" id="authGate" aria-labelledby="authTitle">
+      <div class="auth-card">
+        <div class="brand auth-brand">
+          <div class="brand-mark" aria-hidden="true">+</div>
+          <span>Cliniq</span>
+        </div>
+        <p class="step-label">Private clinical workspace</p>
+        <h1 id="authTitle">Sign in</h1>
+        <p id="authMessage" class="auth-message" aria-live="polite">Checking local account…</p>
+
+        <form id="setupForm" hidden>
+          <h2>Create the local account</h2>
+          <p>This first account is the only account for this local installation.</p>
+          <label>
+            Username
+            <input id="setupUsername" name="username" autocomplete="username" minlength="3" maxlength="64" required />
+          </label>
+          <label>
+            Password (at least 12 characters)
+            <input id="setupPassword" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="1024" required />
+          </label>
+          <button type="submit" class="primary-button">Create account</button>
+        </form>
+
+        <form id="loginForm" hidden>
+          <label>
+            Username
+            <input id="loginUsername" name="username" autocomplete="username" minlength="3" maxlength="64" required />
+          </label>
+          <label>
+            Password
+            <input id="loginPassword" name="password" type="password" autocomplete="current-password" maxlength="1024" required />
+          </label>
+          <button type="submit" class="primary-button">Sign in</button>
+        </form>
+        <p class="auth-notice">Offline sign-in is available only in this browser after an online account sign-in. There is no password reset; forgetting the password can make encrypted history unrecoverable. Protect this device with its own OS login.</p>
+      </div>
+    </section>
+
+    <div class="app-shell" id="appShell" hidden>
       <aside class="sidebar">
         <div class="brand">
           <div class="brand-mark" aria-hidden="true">+</div>
@@ -33,6 +72,9 @@
         <div class="sidebar-footer">
           <button class="nav-item" id="privacyButton">
             <span class="nav-icon">◇</span><span>Privacy &amp; security</span>
+          </button>
+          <button class="nav-item" id="logoutButton">
+            <span class="nav-icon">↪</span><span>Lock app</span>
           </button>
           <div class="doctor-card">
             <div class="avatar">DR</div>
@@ -216,8 +258,9 @@
         </div>
         <p>The model is loaded from the local server, then runs in this browser. Patient input is not sent to an external AI service or back to the model server.</p>
         <ul class="privacy-list">
-          <li>Assessment history is stored locally in this browser.</li>
+          <li>Saved assessment history is encrypted in this browser using a key derived from your password.</li>
           <li>Records remain on the current device and are cleared when history is cleared.</li>
+          <li>Offline sign-in is available only in the browser where you first signed in online.</li>
           <li>The model is a research prototype and is not clinically validated. Use an approved, encrypted device in a clinical environment.</li>
         </ul>
         <button class="primary-button" value="ok">Understood</button>

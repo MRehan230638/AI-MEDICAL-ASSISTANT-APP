@@ -14,6 +14,7 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body {
   margin: 0;
   min-width: 320px;
@@ -174,6 +175,30 @@ dialog p { color: var(--muted); line-height: 1.6; }
 dialog .primary-button { width: 100%; }
 .toast { position: fixed; z-index: 50; left: 50%; bottom: 24px; transform: translate(-50%, 20px); border-radius: 8px; background: #17332f; color: #fff; padding: 11px 16px; opacity: 0; pointer-events: none; transition: .2s; }
 .toast.show { transform: translate(-50%, 0); opacity: 1; }
+.auth-gate {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background:
+    radial-gradient(circle at 85% 12%, rgba(15,118,110,.12), transparent 32%),
+    var(--bg);
+}
+.auth-card {
+  width: min(420px, 100%);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  padding: 30px;
+}
+.auth-brand { padding: 0 0 28px; color: var(--text); }
+.auth-card h1 { margin: 7px 0 4px; font-size: 24px; }
+.auth-card h2 { margin: 0 0 14px; font-size: 17px; }
+.auth-message, .auth-card form p, .auth-notice { color: var(--muted); line-height: 1.55; }
+.auth-card form { display: grid; gap: 14px; margin-top: 20px; }
+.auth-card form .primary-button { width: 100%; margin-top: 4px; }
+.auth-notice { border-top: 1px solid var(--line); margin: 20px 0 0; padding-top: 14px; font-size: 11px; }
 
 body.dark { --bg: #101817; --panel: #172220; --panel-2: #202d2a; --text: #e8efed; --muted: #9cadA8; --line: #30423e; --shadow: none; }
 body.dark .topbar { background: rgba(23,34,32,.88); }

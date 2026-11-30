@@ -4,6 +4,209 @@ const symptomList = document.getElementById("symptomList");
 const selectedSymptoms = new Set();
 let currentResult = null;
 let browserModel = null;
+let historyRecords = [];
+let historyKey = null;
+const AUTH_STORAGE_KEY = "cliniq-local-auth-v1";
+const ENCRYPTED_HISTORY_KEY = "cliniq-history-encrypted-v1";
+const PASSWORD_KDF_ITERATIONS = 310_000;
+
+function base64Encode(bytes) {
+  return btoa(String.fromCharCode(...bytes));
+}
+
+function base64Decode(value) {
+  return Uint8Array.from(atob(value), (character) => character.charCodeAt(0));
+}
+
+async function deriveAccountMaterial(password, salt = crypto.getRandomValues(new Uint8Array(16))) {
+  const sourceKey = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"]
+  );
+  const derived = new Uint8Array(await crypto.subtle.deriveBits(
+    { name: "PBKDF2", salt, iterations: PASSWORD_KDF_ITERATIONS, hash: "SHA-256" },
+    sourceKey,
+    512
+  ));
+  const historyKey = await crypto.subtle.importKey("raw", derived.slice(32), { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+  return { salt, verifier: derived.slice(0, 32), historyKey };
+}
+
+function getOfflineCredential() {
+  const stored = localStorage.getItem(AUTH_STORAGE_KEY);
+  if (!stored) return null;
+  try {
+    return JSON.parse(stored);
+  } catch {
+    return null;
+  }
+}
+
+function storeOfflineCredential(username, material) {
+  localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify({
+    username,
+    salt: base64Encode(material.salt),
+    verifier: base64Encode(material.verifier),
+    iterations: PASSWORD_KDF_ITERATIONS
+  }));
+}
+
+function matchesVerifier(actual, expected) {
+  if (actual.length !== expected.length) return false;
+  let difference = 0;
+  for (let index = 0; index < actual.length; index += 1) difference |= actual[index] ^ expected[index];
+  return difference === 0;
+}
+
+function setAuthPanel(mode, message) {
+  const setupMode = mode === "setup";
+  document.getElementById("setupForm").hidden = !setupMode;
+  document.getElementById("loginForm").hidden = setupMode;
+  document.getElementById("authTitle").textContent = setupMode ? "Set up your account" : "Sign in";
+  document.getElementById("authMessage").textContent = message;
+}
+
+async function postAuth(path, username, password) {
+  const response = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    cache: "no-store",
+    body: JSON.stringify({ username, password })
+  });
+  const payload = await response.json();
+  if (!response.ok) throw new Error(payload.error || "Authentication failed.");
+  return payload;
+}
+
+async function loadEncryptedHistory() {
+  const encrypted = localStorage.getItem(ENCRYPTED_HISTORY_KEY);
+  if (encrypted) {
+    const record = JSON.parse(encrypted);
+    const clearText = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: base64Decode(record.iv) },
+      historyKey,
+      base64Decode(record.ciphertext)
+    );
+    historyRecords = JSON.parse(new TextDecoder().decode(clearText));
+    return;
+  }
+
+  historyRecords = JSON.parse(localStorage.getItem("cliniq-history") || "[]");
+  if (historyRecords.length) await saveEncryptedHistory();
+}
+
+async function saveEncryptedHistory() {
+  if (!historyKey) throw new Error("Sign in before saving patient history.");
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ciphertext = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv },
+    historyKey,
+    new TextEncoder().encode(JSON.stringify(historyRecords))
+  );
+  localStorage.setItem(ENCRYPTED_HISTORY_KEY, JSON.stringify({
+    iv: base64Encode(iv),
+    ciphertext: base64Encode(new Uint8Array(ciphertext))
+  }));
+  localStorage.removeItem("cliniq-history");
+}
+
+async function unlockApp(material) {
+  historyKey = material.historyKey;
+  try {
+    await loadEncryptedHistory();
+  } catch (error) {
+    historyKey = null;
+    throw new Error("Could not decrypt local assessment history. Check that you are using the password that created it.");
+  }
+  document.getElementById("authGate").hidden = true;
+  document.getElementById("appShell").hidden = false;
+  renderHistory();
+  await updateModelStatus();
+}
+
+async function initializeAuth() {
+  try {
+    const response = await fetch("/api/auth/status", { cache: "no-store" });
+    if (!response.ok) throw new Error("The local server did not return account status.");
+    const status = await response.json();
+    if (status.setup_required) {
+      setAuthPanel("setup", "Create a password-protected account for this device.");
+    } else {
+      const localCredential = getOfflineCredential();
+      if (localCredential) document.getElementById("loginUsername").value = localCredential.username;
+      setAuthPanel("login", "Sign in with your local account.");
+    }
+  } catch {
+    const localCredential = getOfflineCredential();
+    if (localCredential) {
+      document.getElementById("loginUsername").value = localCredential.username;
+      setAuthPanel("login", "Local server unavailable. Enter the password previously used on this browser to sign in offline.");
+    } else {
+      setAuthPanel("login", "Connect to the local server and sign in once before using offline sign-in.");
+    }
+  }
+}
+
+document.getElementById("setupForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const username = document.getElementById("setupUsername").value.trim().toLowerCase();
+  const password = document.getElementById("setupPassword").value;
+  try {
+    await postAuth("/api/auth/setup", username, password);
+    const material = await deriveAccountMaterial(password);
+    storeOfflineCredential(username, material);
+    await unlockApp(material);
+  } catch (error) {
+    setAuthPanel("setup", error.message || "Account setup failed.");
+  }
+});
+
+document.getElementById("loginForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const username = document.getElementById("loginUsername").value.trim().toLowerCase();
+  const password = document.getElementById("loginPassword").value;
+  const localCredential = getOfflineCredential();
+
+  try {
+    await postAuth("/api/auth/login", username, password);
+  } catch (error) {
+    if (!(error instanceof TypeError) || !localCredential || localCredential.username !== username) {
+      setAuthPanel("login", error.message || "Sign-in failed.");
+      return;
+    }
+    try {
+      const material = await deriveAccountMaterial(password, base64Decode(localCredential.salt));
+      if (!matchesVerifier(material.verifier, base64Decode(localCredential.verifier))) {
+        setAuthPanel("login", "Invalid username or password.");
+        return;
+      }
+      await unlockApp(material);
+      return;
+    } catch (offlineError) {
+      setAuthPanel("login", offlineError.message || "Offline sign-in failed.");
+      return;
+    }
+  }
+
+  try {
+    let material;
+    if (localCredential && localCredential.username === username) {
+      material = await deriveAccountMaterial(password, base64Decode(localCredential.salt));
+      if (!matchesVerifier(material.verifier, base64Decode(localCredential.verifier))) {
+        throw new Error("The password changed since this browser's offline data was encrypted. Existing history cannot be unlocked with this password.");
+      }
+    } else {
+      material = await deriveAccountMaterial(password);
+      storeOfflineCredential(username, material);
+    }
+    await unlockApp(material);
+  } catch (error) {
+    setAuthPanel("login", error.message || "Sign-in failed.");
+  }
+});
 
 function renderSymptoms(filter = "") {
   const query = normalizeText(filter);
@@ -190,23 +393,26 @@ document.getElementById("clearButton").addEventListener("click", () => {
   currentResult = null;
 });
 
-document.getElementById("saveAssessmentButton").addEventListener("click", () => {
+document.getElementById("saveAssessmentButton").addEventListener("click", async () => {
   if (!currentResult) return;
-  const history = JSON.parse(localStorage.getItem("cliniq-history") || "[]");
-  history.unshift(currentResult);
-  localStorage.setItem("cliniq-history", JSON.stringify(history.slice(0, 50)));
-  renderHistory();
-  showToast("Assessment saved locally");
+  try {
+    historyRecords.unshift(currentResult);
+    historyRecords = historyRecords.slice(0, 50);
+    await saveEncryptedHistory();
+    renderHistory();
+    showToast("Assessment saved encrypted on this device");
+  } catch (error) {
+    showToast(error.message || "Could not save this assessment.");
+  }
 });
 
 function renderHistory() {
-  const history = JSON.parse(localStorage.getItem("cliniq-history") || "[]");
   const list = document.getElementById("historyList");
-  if (!history.length) {
+  if (!historyRecords.length) {
     list.innerHTML = '<div class="history-empty"><span>○</span><p>No saved assessments yet.</p></div>';
     return;
   }
-  list.innerHTML = history.map((item) => `
+  list.innerHTML = historyRecords.map((item) => `
     <article class="history-item">
       <div class="history-avatar">${escapeHtml(item.patientName?.charAt(0)?.toUpperCase() || "?")}</div>
       <div class="history-details">
@@ -223,9 +429,45 @@ function renderHistory() {
 
 document.getElementById("clearHistoryButton").addEventListener("click", () => {
   if (!confirm("Clear all locally saved assessments?")) return;
+  historyRecords = [];
+  localStorage.removeItem(ENCRYPTED_HISTORY_KEY);
   localStorage.removeItem("cliniq-history");
   renderHistory();
   showToast("History cleared");
+});
+
+document.getElementById("logoutButton").addEventListener("click", async () => {
+  try {
+    if (navigator.onLine) {
+      const response = await fetch("/api/auth/logout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: "{}"
+      });
+      if (!response.ok) console.error("The local server did not confirm logout.");
+    }
+  } catch (error) {
+    if (navigator.onLine) console.error("Could not invalidate the local login session.", error);
+  }
+
+  historyKey = null;
+  historyRecords = [];
+  browserModel = null;
+  currentResult = null;
+  selectedSymptoms.clear();
+  document.getElementById("assessmentForm").reset();
+  document.getElementById("resultCard").hidden = true;
+  document.getElementById("emptyResults").hidden = false;
+  renderHistory();
+  document.getElementById("recordText").value = "";
+  document.getElementById("summaryOutput").innerHTML = '<div class="empty-icon">≡</div><p>A concise summary will appear here.</p>';
+  document.getElementById("appShell").hidden = true;
+  document.getElementById("authGate").hidden = false;
+  document.getElementById("loginForm").reset();
+  const localCredential = getOfflineCredential();
+  if (localCredential) document.getElementById("loginUsername").value = localCredential.username;
+  setAuthPanel("login", "App locked. Sign in online or use this browser's saved offline sign-in.");
 });
 
 document.getElementById("recordFile").addEventListener("change", async (event) => {
@@ -306,16 +548,14 @@ window.addEventListener("offline", updateNetworkStatus);
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("./sw.js")
-      .then(() => navigator.serviceWorker.ready)
-      .then(() => updateModelStatus())
       .catch((error) => {
         console.error("Offline caching could not be enabled", error);
-        document.getElementById("modelStatus").title = `Offline model caching is unavailable: ${error.message}`;
+        document.getElementById("authMessage").textContent =
+          `Offline caching could not be enabled: ${error.message}`;
       });
   });
 }
 
 renderSymptoms();
-renderHistory();
 updateNetworkStatus();
-updateModelStatus();
+initializeAuth();

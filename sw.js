@@ -1,4 +1,4 @@
-const CACHE_NAME = "cliniq-v3";
+const CACHE_NAME = "cliniq-v5";
 const ASSETS = ["./", "./index.html", "./styles.css", "./engine.js", "./app.js", "./samples.js", "./manifest.json"];
 
 self.addEventListener("install", (event) => {
@@ -16,11 +16,21 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
+  const url = new URL(event.request.url);
+  if (url.pathname.startsWith("/api/auth/")) {
+    event.respondWith(fetch(event.request).catch(() => new Response(
+      JSON.stringify({ error: "Authentication server is offline." }),
+      { status: 503, headers: { "Content-Type": "application/json" } }
+    )));
+    return;
+  }
   event.respondWith(
     caches.match(event.request).then((cached) => cached || fetch(event.request).then((response) => {
-      const copy = response.clone();
-      caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+      if (response.ok) {
+        const copy = response.clone();
+        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+      }
       return response;
-    }).catch(() => caches.match("./index.html")))
+    }).catch(() => caches.match(event.request).then((cachedResponse) => cachedResponse || caches.match("./index.html"))))
   );
 });
