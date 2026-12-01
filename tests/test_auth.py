@@ -42,11 +42,17 @@ class LocalAuthenticationTests(unittest.TestCase):
 
         response = self.client.post(
             "/api/auth/setup",
-            json={"username": "clinic-user", "password": "a-strong-local-password"},
+            json={
+                "full_name": "Clinic User",
+                "username": "clinic-user",
+                "password": "a-strong-local-password",
+                "role": "Nurse",
+            },
         )
         self.assertEqual(response.status_code, 200)
-        self.assertIn("HttpOnly", response.headers["Set-Cookie"])
-        self.assertIn("SameSite=Strict", response.headers["Set-Cookie"])
+        self.assertEqual(response.json["user"]["full_name"], "Clinic User")
+        self.assertEqual(response.json["user"]["role"], "Nurse")
+        self.assertFalse(self.client.get("/api/auth/status").json["authenticated"])
 
         with sqlite3.connect(model_server.DATABASE_FILE) as connection:
             password_hash = connection.execute("SELECT password_hash FROM users").fetchone()[0]
@@ -54,7 +60,12 @@ class LocalAuthenticationTests(unittest.TestCase):
 
         second_setup = self.client.post(
             "/api/auth/setup",
-            json={"username": "another-user", "password": "another-strong-password"},
+            json={
+                "full_name": "Another User",
+                "username": "another-user",
+                "password": "another-strong-password",
+                "role": "Doctor",
+            },
         )
         self.assertEqual(second_setup.status_code, 409)
 
@@ -62,9 +73,24 @@ class LocalAuthenticationTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/model").status_code, 401)
         self.client.post(
             "/api/auth/setup",
-            json={"username": "clinic-user", "password": "a-strong-local-password"},
+            json={
+                "full_name": "Clinic User",
+                "username": "clinic-user",
+                "password": "a-strong-local-password",
+                "role": "Doctor",
+            },
         )
-        self.assertEqual(self.client.get("/api/model").status_code, 503)
+        self.assertEqual(
+            self.client.post(
+                "/api/auth/login",
+                json={"username": "clinic-user", "password": "a-strong-local-password"},
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.get("/api/model").status_code,
+            503,
+        )
 
         self.client.post("/api/auth/logout", json={})
         self.assertEqual(self.client.get("/api/model").status_code, 401)
@@ -72,8 +98,23 @@ class LocalAuthenticationTests(unittest.TestCase):
     def test_login_rejects_bad_credentials_and_cross_origin_requests(self):
         self.client.post(
             "/api/auth/setup",
+            json={
+                "full_name": "Clinic User",
+                "username": "clinic-user",
+                "password": "a-strong-local-password",
+                "role": "Doctor",
+            },
+        )
+        self.client.post("/api/auth/logout", json={})
+        successful_login = self.client.post(
+            "/api/auth/login",
             json={"username": "clinic-user", "password": "a-strong-local-password"},
         )
+        self.assertEqual(successful_login.status_code, 200)
+        self.assertEqual(successful_login.json["user"]["full_name"], "Clinic User")
+        self.assertEqual(successful_login.json["user"]["role"], "Doctor")
+        self.assertIn("HttpOnly", successful_login.headers["Set-Cookie"])
+        self.assertIn("SameSite=Strict", successful_login.headers["Set-Cookie"])
         self.client.post("/api/auth/logout", json={})
         bad_login = self.client.post(
             "/api/auth/login",
@@ -87,6 +128,30 @@ class LocalAuthenticationTests(unittest.TestCase):
             headers={"Origin": "https://attacker.example"},
         )
         self.assertEqual(cross_origin.status_code, 403)
+
+    def test_existing_account_database_is_migrated(self):
+        with sqlite3.connect(model_server.DATABASE_FILE) as connection:
+            connection.execute(
+                """CREATE TABLE legacy_users (
+                    username TEXT PRIMARY KEY COLLATE NOCASE,
+                    password_hash TEXT NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )"""
+            )
+            connection.execute(
+                "INSERT INTO legacy_users (username, password_hash) VALUES (?, ?)",
+                ("old-clinician", "existing-hash"),
+            )
+            connection.execute("DROP TABLE users")
+            connection.execute("ALTER TABLE legacy_users RENAME TO users")
+
+        model_server.initialize_auth_storage()
+        with sqlite3.connect(model_server.DATABASE_FILE) as connection:
+            row = connection.execute(
+                "SELECT full_name, role FROM users WHERE username = ?",
+                ("old-clinician",),
+            ).fetchone()
+        self.assertEqual(row, ("old-clinician", "Doctor"))
 
 
 if __name__ == "__main__":

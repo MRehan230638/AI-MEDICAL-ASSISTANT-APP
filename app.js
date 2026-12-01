@@ -45,9 +45,11 @@ function getOfflineCredential() {
   }
 }
 
-function storeOfflineCredential(username, material) {
+function storeOfflineCredential(user, material) {
   localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify({
-    username,
+    username: user.username,
+    full_name: user.full_name,
+    role: user.role,
     salt: base64Encode(material.salt),
     verifier: base64Encode(material.verifier),
     iterations: PASSWORD_KDF_ITERATIONS
@@ -69,16 +71,16 @@ function setAuthPanel(mode, message) {
   document.getElementById("authMessage").textContent = message;
 }
 
-async function postAuth(path, username, password) {
+async function postAuth(path, payload) {
   const response = await fetch(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     cache: "no-store",
-    body: JSON.stringify({ username, password })
+    body: JSON.stringify(payload)
   });
-  const payload = await response.json();
-  if (!response.ok) throw new Error(payload.error || "Authentication failed.");
-  return payload;
+  const responsePayload = await response.json();
+  if (!response.ok) throw new Error(responsePayload.error || "Authentication failed.");
+  return responsePayload;
 }
 
 async function loadEncryptedHistory() {
@@ -113,7 +115,7 @@ async function saveEncryptedHistory() {
   localStorage.removeItem("cliniq-history");
 }
 
-async function unlockApp(material) {
+async function unlockApp(material, user) {
   historyKey = material.historyKey;
   try {
     await loadEncryptedHistory();
@@ -123,6 +125,13 @@ async function unlockApp(material) {
   }
   document.getElementById("authGate").hidden = true;
   document.getElementById("appShell").hidden = false;
+  document.getElementById("profileName").textContent = user.full_name || user.username;
+  document.getElementById("profileRole").textContent = user.role || "Doctor";
+  document.getElementById("profileInitials").textContent = (user.full_name || user.username)
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part.charAt(0).toUpperCase())
+    .join("");
   renderHistory();
   await updateModelStatus();
 }
@@ -152,13 +161,20 @@ async function initializeAuth() {
 
 document.getElementById("setupForm").addEventListener("submit", async (event) => {
   event.preventDefault();
+  const fullName = document.getElementById("setupFullName").value.trim();
   const username = document.getElementById("setupUsername").value.trim().toLowerCase();
   const password = document.getElementById("setupPassword").value;
+  const role = document.getElementById("setupRole").value;
   try {
-    await postAuth("/api/auth/setup", username, password);
-    const material = await deriveAccountMaterial(password);
-    storeOfflineCredential(username, material);
-    await unlockApp(material);
+    await postAuth("/api/auth/setup", {
+      full_name: fullName,
+      username,
+      password,
+      role
+    });
+    document.getElementById("setupForm").reset();
+    document.getElementById("loginUsername").value = username;
+    setAuthPanel("login", "Account registered. Sign in with your new username and password.");
   } catch (error) {
     setAuthPanel("setup", error.message || "Account setup failed.");
   }
@@ -169,9 +185,11 @@ document.getElementById("loginForm").addEventListener("submit", async (event) =>
   const username = document.getElementById("loginUsername").value.trim().toLowerCase();
   const password = document.getElementById("loginPassword").value;
   const localCredential = getOfflineCredential();
+  let onlineUser = null;
 
   try {
-    await postAuth("/api/auth/login", username, password);
+    const response = await postAuth("/api/auth/login", { username, password });
+    onlineUser = response.user;
   } catch (error) {
     if (!(error instanceof TypeError) || !localCredential || localCredential.username !== username) {
       setAuthPanel("login", error.message || "Sign-in failed.");
@@ -183,7 +201,7 @@ document.getElementById("loginForm").addEventListener("submit", async (event) =>
         setAuthPanel("login", "Invalid username or password.");
         return;
       }
-      await unlockApp(material);
+      await unlockApp(material, localCredential);
       return;
     } catch (offlineError) {
       setAuthPanel("login", offlineError.message || "Offline sign-in failed.");
@@ -200,9 +218,10 @@ document.getElementById("loginForm").addEventListener("submit", async (event) =>
       }
     } else {
       material = await deriveAccountMaterial(password);
-      storeOfflineCredential(username, material);
     }
-    await unlockApp(material);
+    const user = onlineUser || localCredential;
+    storeOfflineCredential(user, material);
+    await unlockApp(material, user);
   } catch (error) {
     setAuthPanel("login", error.message || "Sign-in failed.");
   }
@@ -533,7 +552,7 @@ async function updateModelStatus() {
     if (!response.ok) throw new Error("The model has not been trained yet.");
     browserModel = await response.json();
     const model = browserModel.metadata;
-    status.textContent = "Local browser model ready";
+    status.textContent = `Model: ${model.name}`;
     status.classList.add("ready");
     status.title = `Trained on ${model.dataset}. Held-out accuracy: ${Math.round(model.test_accuracy * 100)}%.`;
   } catch {

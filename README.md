@@ -4,7 +4,10 @@ Cliniq is an offline-capable clinical decision-support prototype based on the re
 
 ## Features
 
+- First-install registration with full name, username, password, and role; subsequent starts show sign-in
+- Signed-in profile name and role in the sidebar
 - Locally trained TF-IDF + Logistic Regression symptom classifier (22 dataset labels)
+- Diagnosis suggestions are ranked by the trained classifier, not selected by a symptom-score threshold; emergency phrase warnings use separate keyword rules
 - Held-out test-set metric shown as a dataset metric, not as clinical accuracy
 - Symptom ranking explanations and urgent-symptom warnings
 - Patient record summary and medication/follow-up extraction
@@ -39,7 +42,7 @@ py -m venv .venv
 
 Open `http://localhost:4173`. On the first run, create the single local account with a password of at least 12 characters. The server stores a scrypt password hash, and this browser stores a password-derived verifier for offline sign-in. The first start also needs internet access to download the public dataset and train the local model; later starts use the saved model under `model_artifacts/`. Open and sign in once while online so the browser can cache the model and app assets for offline use.
 
-Saved assessment history is encrypted in browser storage with AES-GCM using a key derived from the account password. Offline sign-in works only in the same browser profile that has signed in online before. There is no password reset; forgetting the password can make saved history unrecoverable. The local account database and session secret are stored under the ignored `instance/` folder. This is a local-device prototype, not a multi-user authentication system or a substitute for OS disk encryption.
+Saved assessment history is encrypted in browser storage with AES-GCM using a key derived from the account password. Offline sign-in works only in the same browser profile that has signed in online before. There is no password reset; forgetting the password can make saved history unrecoverable. The local account database and session secret are stored under the ignored `instance/` folder. Roles are profile labels, not separate access-control permissions. This is a local-device prototype, not a multi-user authentication system or a substitute for OS disk encryption.
 
 The UI and model server bind to `127.0.0.1` by default. Keep the server on localhost when working with patient information; do not expose it to a public or untrusted network.
 
@@ -55,4 +58,4 @@ python3 -m unittest discover -s tests
 
 On Windows, run Python checks with `py -m py_compile model_server.py` and `py -m unittest discover -s tests`.
 
-Training data: [gretelai/symptom_to_diagnosis](https://huggingface.co/datasets/gretelai/symptom_to_diagnosis), mirrored as a CSV by [NVIDIA GenerativeAIExamples](https://github.com/NVIDIA/GenerativeAIExamples/blob/main/nemo/NeMo-Data-Designer/data/gretelai_symptom_to_diagnosis.csv). The data is Apache-2.0. Its test accuracy does not establish clinical validity.
+Training data: [gretelai/symptom_to_diagnosis](https://huggingface.co/datasets/gretelai/symptom_to_diagnosis), mirrored as a CSV by [NVIDIA GenerativeAIExamples](https://github.com/NVIDIA/GenerativeAIExamples/blob/main/nemo/NeMo-Data-Designer/data/gretelai_symptom_to_diagnosis.csv). The data is Apache-2.0. The TF-IDF + Logistic Regression model ranks learned labels from the entered text; it is not a generative medical AI, and its test accuracy does not establish clinical validity. Emergency warnings are separate keyword rules.

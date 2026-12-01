@@ -1,4 +1,4 @@
-const CACHE_NAME = "cliniq-v5";
+const CACHE_NAME = "cliniq-v6";
 const ASSETS = ["./", "./index.html", "./styles.css", "./engine.js", "./app.js", "./samples.js", "./manifest.json"];
 
 self.addEventListener("install", (event) => {

@@ -25,12 +25,24 @@
           <h2>Create the local account</h2>
           <p>This first account is the only account for this local installation.</p>
           <label>
+            Full name
+            <input id="setupFullName" name="full_name" autocomplete="name" minlength="2" maxlength="100" required />
+          </label>
+          <label>
             Username
             <input id="setupUsername" name="username" autocomplete="username" minlength="3" maxlength="64" required />
           </label>
           <label>
             Password (at least 12 characters)
             <input id="setupPassword" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="1024" required />
+          </label>
+          <label>
+            Role
+            <select id="setupRole" name="role" required>
+              <option value="Doctor">Doctor</option>
+              <option value="Nurse">Nurse</option>
+              <option value="Clinic administrator">Clinic administrator</option>
+            </select>
           </label>
           <button type="submit" class="primary-button">Create account</button>
         </form>
@@ -77,10 +89,10 @@
             <span class="nav-icon">↪</span><span>Lock app</span>
           </button>
           <div class="doctor-card">
-            <div class="avatar">DR</div>
+            <div class="avatar" id="profileInitials">U</div>
             <div>
-              <strong>Dr. Rivera</strong>
-              <span>General practice</span>
+              <strong id="profileName">Local User</strong>
+              <span id="profileRole">Doctor</span>
             </div>
           </div>
         </div>
@@ -261,6 +273,7 @@
           <li>Saved assessment history is encrypted in this browser using a key derived from your password.</li>
           <li>Records remain on the current device and are cleared when history is cleared.</li>
           <li>Offline sign-in is available only in the browser where you first signed in online.</li>
+          <li>Symptom labels use TF-IDF + Logistic Regression, not a threshold-based diagnosis system. Emergency warning phrases use a separate keyword rule.</li>
           <li>The model is a research prototype and is not clinically validated. Use an approved, encrypted device in a clinical environment.</li>
         </ul>
         <button class="primary-button" value="ok">Understood</button>

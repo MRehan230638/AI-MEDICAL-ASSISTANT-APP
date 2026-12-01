@@ -36,6 +36,7 @@ DATASET_URL = (
     "nemo/NeMo-Data-Designer/data/gretelai_symptom_to_diagnosis.csv"
 )
 MODEL_NAME = "TF-IDF + Logistic Regression"
+USER_ROLES = {"Doctor", "Nurse", "Clinic administrator"}
 app = Flask(__name__, static_folder=None)
 app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
@@ -69,6 +70,17 @@ def initialize_auth_storage():
                 password_hash TEXT NOT NULL,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )"""
+        )
+        columns = {
+            row[1]
+            for row in connection.execute("PRAGMA table_info(users)").fetchall()
+        }
+        if "full_name" not in columns:
+            connection.execute("ALTER TABLE users ADD COLUMN full_name TEXT NOT NULL DEFAULT ''")
+        if "role" not in columns:
+            connection.execute("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'Doctor'")
+        connection.execute(
+            "UPDATE users SET full_name = username WHERE full_name = '' OR full_name IS NULL"
         )
 
 
@@ -107,7 +119,22 @@ def auth_payload():
         return None, (jsonify({"error": "Use 3-64 letters, numbers, dots, underscores or hyphens for the username."}), 400)
     if not 1 <= len(password) <= 1024:
         return None, (jsonify({"error": "Password length is invalid."}), 400)
-    return (username, password), None
+    return {
+        "username": username,
+        "password": password,
+        "full_name": payload.get("full_name"),
+        "role": payload.get("role"),
+    }, None
+
+
+def validate_registration_profile(payload):
+    full_name = payload["full_name"]
+    role = payload["role"]
+    if not isinstance(full_name, str) or not 2 <= len(full_name.strip()) <= 100:
+        return None, (jsonify({"error": "Enter a name between 2 and 100 characters."}), 400)
+    if not isinstance(role, str) or role not in USER_ROLES:
+        return None, (jsonify({"error": "Select a valid role."}), 400)
+    return {"full_name": full_name.strip(), "role": role}, None
 
 
 @app.after_request
@@ -138,7 +165,10 @@ def auth_setup():
     payload, error = auth_payload()
     if error:
         return error
-    username, password = payload
+    profile, error = validate_registration_profile(payload)
+    if error:
+        return error
+    username, password = payload["username"], payload["password"]
     if len(password) < 12:
         return jsonify({"error": "Choose a password with at least 12 characters."}), 400
 
@@ -148,13 +178,10 @@ def auth_setup():
         if exists:
             return jsonify({"error": "A local account already exists."}), 409
         connection.execute(
-            "INSERT INTO users (username, password_hash) VALUES (?, ?)",
-            (username, generate_password_hash(password)),
+            "INSERT INTO users (username, password_hash, full_name, role) VALUES (?, ?, ?, ?)",
+            (username, generate_password_hash(password), profile["full_name"], profile["role"]),
         )
-    session.clear()
-    session["username"] = username
-    session.permanent = True
-    return jsonify({"ok": True})
+    return jsonify({"ok": True, "user": {"username": username, **profile}})
 
 
 @app.post("/api/auth/login")
@@ -162,11 +189,11 @@ def auth_login():
     payload, error = auth_payload()
     if error:
         return error
-    username, password = payload
+    username, password = payload["username"], payload["password"]
     with sqlite3.connect(DATABASE_FILE) as connection:
         connection.row_factory = sqlite3.Row
         user = connection.execute(
-            "SELECT username, password_hash FROM users WHERE username = ?",
+            "SELECT username, password_hash, full_name, role FROM users WHERE username = ?",
             (username,),
         ).fetchone()
 
@@ -176,7 +203,14 @@ def auth_login():
     session.clear()
     session["username"] = user["username"]
     session.permanent = True
-    return jsonify({"ok": True})
+    return jsonify({
+        "ok": True,
+        "user": {
+            "username": user["username"],
+            "full_name": user["full_name"],
+            "role": user["role"],
+        },
+    })
 
 
 @app.post("/api/auth/logout")
